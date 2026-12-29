@@ -8,10 +8,12 @@ schedule, with the bought tokens landing in your wallet every time.
 Site: https://ql1-infinite42-guppy-histoire.github.io/42-dca/
 (Uniswap-style UI, Japanese / English.)
 
-Contract (42 Chain): `0x9a84a3d73fdf6b1ed617d8f0ab43e07d630ec466`
-(deployed 2026-12-29; verified router/factory/bases and live
-`quoteBest` — two-intermediate routes already win, e.g.
-0.2 USDT -> 42 via FISH -> ZAP pays ~0.9% more than via FISH alone).
+Contract v2 (42 Chain): redeploy pending (price floor
+`minOutPerBuy` + paused-topUp fix from the 2026-12-29 self-audit).
+v1 `0x9a84a3d73fdf6b1ed617d8f0ab43e07d630ec466` is superseded;
+verified router/factory/bases and live `quoteBest` — two-intermediate
+routes already win, e.g. 0.2 USDT -> 42 via FISH -> ZAP pays ~0.9%
+more than via FISH alone.
 
 ## How it works
 

@@ -93,6 +93,12 @@
           <button type="button" class="chip active" data-bps="200">2%</button>
           <button type="button" class="chip" data-bps="500">5%</button>
         </div>
+        <div class="field-head"><span id="floorLabel">価格の下限（任意）</span></div>
+        <div class="floor-row">
+          <input id="floorPct" type="text" inputmode="decimal" placeholder="例：10">
+          <span id="floorUnit">%まで許容</span>
+        </div>
+        <p class="hint" id="floorDesc">作成時の見積もりより、この%を超えて割高になったら買わずに待つ。空欄＝下限なし</p>
         <label class="toggle-row"><input id="startNow" type="checkbox" checked><span id="startNowLabel">今すぐ開始する（1回目をすぐに購入）</span></label>
       </details>
 

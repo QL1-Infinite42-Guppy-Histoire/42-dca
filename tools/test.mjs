@@ -51,7 +51,7 @@ const advance = async (sec)=>{ await provider.send("evm_increaseTime",[sec]); aw
 
 // 1) create plan: 0.2 USDT hourly, budget 1 USDT (5 buys), start immediately
 await (await usdt.approve(DCA, E("1"))).wait();
-await (await dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 200, true)).wait();
+await (await dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 200, true, 0n)).wait();
 let p = await dca.getPlan(1);
 check("plan1 created, budget held", p.remaining === E("1") && p.active === true && p.owner === userAddr);
 check("getUserPlans lists plan1", (await dca.getUserPlans(userAddr)).length === 1);
@@ -106,7 +106,7 @@ await expectRevert("double cancel reverts", dca.cancel.staticCall(1), "CANCELLED
 
 // 2) buy native [42]: USDT -> NATIVE best via BASE x6
 await (await usdt.approve(DCA, E("1"))).wait();
-await (await dca.createPlan(USDT, NATIVE, E("0.2"), 3600, E("1"), 200, true)).wait();
+await (await dca.createPlan(USDT, NATIVE, E("0.2"), 3600, E("1"), 200, true, 0n)).wait();
 {
   const before = await rawBal(userAddr);
   await (await dca.connect(stranger).execute(2,{gasLimit:800000})).wait(); // stranger pays gas, owner receives native
@@ -114,7 +114,7 @@ await (await dca.createPlan(USDT, NATIVE, E("0.2"), 3600, E("1"), 200, true)).wa
 }
 
 // 3) pay native [42]: NATIVE -> B x2
-await (await dca.createPlan(NATIVE, B, E("0.5"), 3600, E("1"), 200, true, {value: E("1")})).wait();
+await (await dca.createPlan(NATIVE, B, E("0.5"), 3600, E("1"), 200, true, 0n, {value: E("1")})).wait();
 {
   const before = await tokB.balanceOf(userAddr);
   await (await dca.execute(3,{gasLimit:800000})).wait();
@@ -127,7 +127,7 @@ await (await dca.createPlan(NATIVE, B, E("0.5"), 3600, E("1"), 200, true, {value
 
 // 4) FISH-like pay token: deposit arrives at 75%, recorded measured
 await (await fot.approve(DCA, E("4"))).wait();
-await (await dca.createPlan(FOT, B, E("1"), 3600, E("4"), 200, true)).wait();
+await (await dca.createPlan(FOT, B, E("1"), 3600, E("4"), 200, true, 0n)).wait();
 p = await dca.getPlan(4);
 check("FoT deposit measured at 75% (3 of 4)", p.remaining === E("3"));
 {
@@ -138,7 +138,7 @@ check("FoT deposit measured at 75% (3 of 4)", p.remaining === E("3"));
 
 // 5) buy FISH-like token: pair -> owner arrives in full (router exempt)
 await (await usdt.approve(DCA, E("1"))).wait();
-await (await dca.createPlan(USDT, FOT, E("0.2"), 3600, E("1"), 200, true)).wait();
+await (await dca.createPlan(USDT, FOT, E("0.2"), 3600, E("1"), 200, true, 0n)).wait();
 {
   const before = await fot.balanceOf(userAddr);
   await (await dca.execute(5,{gasLimit:800000})).wait(); // USDT->FOT x4 direct (via BASE: no BASE->FOT pair)
@@ -146,29 +146,51 @@ await (await dca.createPlan(USDT, FOT, E("0.2"), 3600, E("1"), 200, true)).wait(
 }
 
 // 6) validation
-await expectRevert("same token rejected", dca.createPlan(USDT, USDT, E("0.2"), 3600, E("1"), 200, true), "SAME_TOKEN");
-await expectRevert("interval too short rejected", dca.createPlan(USDT, B, E("0.2"), 60, E("1"), 200, true), "BAD_INTERVAL");
-await expectRevert("budget < amountPerBuy rejected", dca.createPlan(USDT, B, E("2"), 3600, E("1"), 200, true), "BUDGET_TOO_SMALL");
-await expectRevert("slippage >20% rejected", dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 2001, true), "SLIPPAGE_TOO_HIGH");
+await expectRevert("same token rejected", dca.createPlan(USDT, USDT, E("0.2"), 3600, E("1"), 200, true, 0n), "SAME_TOKEN");
+await expectRevert("interval too short rejected", dca.createPlan(USDT, B, E("0.2"), 60, E("1"), 200, true, 0n), "BAD_INTERVAL");
+await expectRevert("budget < amountPerBuy rejected", dca.createPlan(USDT, B, E("2"), 3600, E("1"), 200, true, 0n), "BUDGET_TOO_SMALL");
+await expectRevert("slippage >20% rejected", dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 2001, true, 0n), "SLIPPAGE_TOO_HIGH");
 await (await usdt.approve(DCA, E("1"))).wait();
-await (await dca.createPlan(USDT, NP, E("0.2"), 3600, E("1"), 200, true)).wait();
+await (await dca.createPlan(USDT, NP, E("0.2"), 3600, E("1"), 200, true, 0n)).wait();
 await expectRevert("no-route execute reverts (funds stay)", dca.execute(6), "NO_ROUTE");
 check("no-route plan budget intact", (await dca.getPlan(6)).remaining === E("1"));
 
 // 7) updatePlan
-await (await dca.updatePlan(6, E("0.5"), 7200, 100)).wait();
+await (await dca.updatePlan(6, E("0.5"), 7200, 100, E("5"))).wait();
 p = await dca.getPlan(6);
-check("updatePlan applies", p.amountPerBuy === E("0.5") && p.intervalSec === 7200n && p.slippageBps === 100n);
-await expectRevert("stranger cannot update", dca.connect(stranger).updatePlan(6, E("1"), 3600, 100), "NOT_PLAN_OWNER");
+check("updatePlan applies", p.amountPerBuy === E("0.5") && p.intervalSec === 7200n && p.slippageBps === 100n && p.minOutPerBuy === E("5"));
+await expectRevert("stranger cannot update", dca.connect(stranger).updatePlan(6, E("1"), 3600, 100, 0n), "NOT_PLAN_OWNER");
 
 // 8) startImmediately=false waits one interval
 await (await usdt.approve(DCA, E("1"))).wait();
-await (await dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 200, false)).wait();
+await (await dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 200, false, 0n)).wait();
 await expectRevert("delayed start not due yet", dca.execute(7), "TOO_EARLY");
 await advance(3605);
 await (await dca.execute(7,{gasLimit:800000})).wait();
 check("delayed start buys after interval", (await dca.getPlan(7)).execCount === 1n);
 
+
+// 9) v2: price floor + paused topUp
+{
+  // floor above best quote (2.4) blocks execute; lowering floor unblocks
+  await (await usdt.approve(DCA, E("1"))).wait();
+  await (await dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 200, true, E("3"))).wait();
+  const fid = Number(await dca.nextPlanId()) - 1;
+  await expectRevert("execute blocked below price floor", dca.execute.staticCall(fid), "PRICE_BELOW_FLOOR");
+  await (await dca.updatePlan(fid, E("0.2"), 3600, 200, E("2"))).wait();
+  const before = await tokB.balanceOf(userAddr);
+  await (await dca.execute(fid, {gasLimit: 800000})).wait();
+  check("execute passes above price floor", (await tokB.balanceOf(userAddr)) - before === E("2.4"));
+  // paused plan: topUp must NOT reactivate
+  await (await dca.pause(fid)).wait();
+  await (await usdt.approve(DCA, E("1"))).wait();
+  await (await dca.topUp(fid, E("1"))).wait();
+  let p = await dca.getPlan(fid);
+  check("topUp keeps paused plan paused", p.active === false && p.paused === true);
+  await (await dca.resume(fid)).wait();
+  p = await dca.getPlan(fid);
+  check("resume reactivates", p.active === true && p.paused === false);
+}
 console.log(`\nALL ${passed} CHECKS PASSED`);
 await server.close();
 process.exit(0);

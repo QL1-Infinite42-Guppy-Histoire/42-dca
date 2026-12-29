@@ -33,7 +33,12 @@ interface IRouter {
 ///    tokens, picks
 ///    the best quote, and swaps atomically with
 ///    amountOutMin = bestQuote * (1 - slippageBps). A keeper therefore
-///    cannot fill at a bad route or price; it can only trigger a due buy.
+///    cannot fill at a bad route; it can only trigger a due buy.
+///    Price protection beyond that is the plan's optional
+///    minOutPerBuy floor: execute() reverts while the best quote is
+///    below it, so a manipulated or crashed price cannot force a buy
+///    worse than the owner accepted at creation. (The same-tx quote
+///    alone cannot do this — it is computed after any manipulation.)
 ///  - Timing is enforced on-chain: a buy cannot run before nextExec,
 ///    and after each buy nextExec = now + intervalSec, so missed buys
 ///    never burst back-to-back.
@@ -69,6 +74,8 @@ contract GuppyDCA {
         uint256 slippageBps;
         bool active;
         bool cancelled;
+        uint256 minOutPerBuy; // price floor: min buyToken per execution (0 = none)
+        bool paused;          // owner-paused (vs completed: active=false, paused=false)
     }
     mapping(uint256 => Plan) public plans;
     mapping(address => uint256[]) private _userPlans;
@@ -77,13 +84,13 @@ contract GuppyDCA {
     bool private _locked;
     modifier nonReentrant() { require(!_locked, "REENTRANCY"); _locked = true; _; _locked = false; }
 
-    event PlanCreated(uint256 indexed id, address indexed owner, address payToken, address buyToken, uint256 amountPerBuy, uint256 intervalSec, uint256 budgetHeld, uint256 slippageBps, uint256 nextExec);
+    event PlanCreated(uint256 indexed id, address indexed owner, address payToken, address buyToken, uint256 amountPerBuy, uint256 intervalSec, uint256 budgetHeld, uint256 slippageBps, uint256 nextExec, uint256 minOutPerBuy);
     event Executed(uint256 indexed id, uint256 amountIn, uint256 amountOut, address[] path, uint256 execCount, uint256 remaining);
     event PlanCancelled(uint256 indexed id, uint256 refunded);
     event PlanPaused(uint256 indexed id);
     event PlanResumed(uint256 indexed id, uint256 nextExec);
     event ToppedUp(uint256 indexed id, uint256 held, uint256 remaining);
-    event PlanUpdated(uint256 indexed id, uint256 amountPerBuy, uint256 intervalSec, uint256 slippageBps);
+    event PlanUpdated(uint256 indexed id, uint256 amountPerBuy, uint256 intervalSec, uint256 slippageBps, uint256 minOutPerBuy);
 
     constructor(address _router, address _factory, address[] memory _bases) {
         require(_router != address(0) && _factory != address(0), "ZERO_ADDR");
@@ -107,7 +114,7 @@ contract GuppyDCA {
     function createPlan(
         address payToken, address buyToken,
         uint256 amountPerBuy, uint256 intervalSec, uint256 budget,
-        uint256 slippageBps, bool startImmediately
+        uint256 slippageBps, bool startImmediately, uint256 minOutPerBuy
     ) external payable nonReentrant returns (uint256 id) {
         require(payToken != address(0) && buyToken != address(0), "ZERO_TOKEN");
         require(payToken != buyToken, "SAME_TOKEN");
@@ -119,13 +126,24 @@ contract GuppyDCA {
         require(held >= amountPerBuy, "NOTHING_HELD"); // fee-on-transfer pay tokens arrive reduced
         id = nextPlanId++;
         uint256 nextExec = startImmediately ? block.timestamp : block.timestamp + intervalSec;
-        plans[id] = Plan(msg.sender, payToken, buyToken, amountPerBuy, intervalSec, nextExec, held, 0, 0, 0, slippageBps, true, false);
+        Plan storage p = plans[id];
+        p.owner = msg.sender;
+        p.payToken = payToken;
+        p.buyToken = buyToken;
+        p.amountPerBuy = amountPerBuy;
+        p.intervalSec = intervalSec;
+        p.nextExec = nextExec;
+        p.remaining = held;
+        p.slippageBps = slippageBps;
+        p.active = true;
+        p.minOutPerBuy = minOutPerBuy;
         _userPlans[msg.sender].push(id);
-        emit PlanCreated(id, msg.sender, payToken, buyToken, amountPerBuy, intervalSec, held, slippageBps, nextExec);
+        emit PlanCreated(id, msg.sender, payToken, buyToken, amountPerBuy, intervalSec, held, slippageBps, nextExec, minOutPerBuy);
     }
 
     /// @notice Add budget to an existing plan (owner only). Reactivates a
-    /// completed plan; the next buy becomes due immediately.
+    /// completed plan (next buy due immediately); a paused plan stays
+    /// paused until resume() is called.
     function topUp(uint256 id, uint256 amount) external payable nonReentrant {
         Plan storage p = plans[id];
         require(p.owner == msg.sender, "NOT_PLAN_OWNER");
@@ -134,7 +152,7 @@ contract GuppyDCA {
         uint256 held = _deposit(p.payToken, amount);
         require(held > 0, "NOTHING_HELD");
         p.remaining += held;
-        if (!p.active && p.remaining >= p.amountPerBuy) {
+        if (!p.active && !p.paused && p.remaining >= p.amountPerBuy) {
             p.active = true;
             p.nextExec = block.timestamp;
         }
@@ -150,7 +168,9 @@ contract GuppyDCA {
         require(p.remaining >= p.amountPerBuy, "BUDGET_EXHAUSTED");
         (uint256 bestOut, address[] memory path) = _bestRoute(p.payToken, p.buyToken, p.amountPerBuy);
         require(bestOut > 0 && path.length >= 2, "NO_ROUTE");
+        require(bestOut >= p.minOutPerBuy, "PRICE_BELOW_FLOOR");
         uint256 minOut = (bestOut * (10000 - p.slippageBps)) / 10000;
+        if (minOut < p.minOutPerBuy) minOut = p.minOutPerBuy;
         if (minOut == 0) minOut = 1;
         // effects before interactions
         p.remaining -= p.amountPerBuy;
@@ -194,6 +214,7 @@ contract GuppyDCA {
         require(p.owner == msg.sender, "NOT_PLAN_OWNER");
         require(p.active && !p.cancelled, "NOT_ACTIVE");
         p.active = false;
+        p.paused = true;
         emit PlanPaused(id);
     }
 
@@ -204,11 +225,12 @@ contract GuppyDCA {
         require(!p.active && !p.cancelled, "NOT_PAUSED");
         require(p.remaining >= p.amountPerBuy, "BUDGET_EXHAUSTED");
         p.active = true;
+        p.paused = false;
         p.nextExec = block.timestamp;
         emit PlanResumed(id, p.nextExec);
     }
 
-    function updatePlan(uint256 id, uint256 amountPerBuy, uint256 intervalSec, uint256 slippageBps) external {
+    function updatePlan(uint256 id, uint256 amountPerBuy, uint256 intervalSec, uint256 slippageBps, uint256 minOutPerBuy) external {
         Plan storage p = plans[id];
         require(p.owner == msg.sender, "NOT_PLAN_OWNER");
         require(!p.cancelled, "CANCELLED");
@@ -218,7 +240,8 @@ contract GuppyDCA {
         p.amountPerBuy = amountPerBuy;
         p.intervalSec = intervalSec;
         p.slippageBps = slippageBps;
-        emit PlanUpdated(id, amountPerBuy, intervalSec, slippageBps);
+        p.minOutPerBuy = minOutPerBuy;
+        emit PlanUpdated(id, amountPerBuy, intervalSec, slippageBps, minOutPerBuy);
     }
 
     /// @notice Best quote over the same candidate routes execute() uses.

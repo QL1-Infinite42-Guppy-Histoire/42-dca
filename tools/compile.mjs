@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import solc from "solc";
 const here = dirname(fileURLToPath(import.meta.url)); const root = join(here, "..");
 function compileFile(file){
-  const input={language:"Solidity",sources:{[file]:{content:readFileSync(join(root,"contracts",file),"utf8")}},settings:{evmVersion:"paris",optimizer:{enabled:true,runs:200},outputSelection:{"*":{"*":["abi","evm.bytecode","evm.deployedBytecode"]}}}};
+  const input={language:"Solidity",sources:{[file]:{content:readFileSync(join(root,"contracts",file),"utf8")}},settings:{evmVersion:"paris",viaIR:true,optimizer:{enabled:true,runs:200},outputSelection:{"*":{"*":["abi","evm.bytecode","evm.deployedBytecode"]}}}};
   const out=JSON.parse(solc.compile(JSON.stringify(input)));
   const errs=(out.errors||[]).filter(e=>e.severity==="error");
   if(errs.length){errs.forEach(e=>console.error(e.formattedMessage));process.exit(1);}

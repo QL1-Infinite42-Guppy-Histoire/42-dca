@@ -10,7 +10,7 @@ const ROUTER = window.ROUTER_ADDRESS;
 const FACTORY = window.FACTORY_ADDRESS;
 const BASES = window.DCA_BASES.map((a) => a.toLowerCase());
 const SEL = {
-  createPlan: "0xb224faad", execute: "0xfe0d94c1", cancel: "0x40e58ee5",
+  createPlan: "0x85278dde", execute: "0xfe0d94c1", cancel: "0x40e58ee5",
   pause: "0x136439dd", resume: "0x414000b5", topUp: "0xde643a71",
   getPlan: "0x26cd5274", getUserPlans: "0xb703981b", nextPlanId: "0x5f8d26b2",
   quoteBest: "0x7c6ce286", approve: "0x095ea7b3", allowance: "0xdd62ed3e",
@@ -44,6 +44,11 @@ const STR = {
     intervalLabel: "間隔", countLabel: "回数", budgetLabel: "総予算（預ける額）",
     advanced: "詳細設定", slippage: "スリッページ許容",
     startNow: "今すぐ開始する（1回目をすぐに購入）",
+    floorLabel: "価格の下限（任意）",
+    floorDesc: "作成時の見積もりより、この%を超えて割高になったら買わずに待つ。空欄＝下限なし",
+    floorUnit: "%まで許容",
+    sumFloor: "最低受取量（1回）",
+    pFloor: "下限",
     balance: (v, s) => `残高 ${v} ${s}`,
     route: (r) => `ルート ${r}`, noRoute: "ルートが見つかりません",
     actionConnect: "ウォレットを接続", actionStart: "積立を開始する",
@@ -99,6 +104,11 @@ const STR = {
     intervalLabel: "Interval", countLabel: "Number of buys", budgetLabel: "Total budget (deposit)",
     advanced: "Advanced", slippage: "Slippage tolerance",
     startNow: "Start now (first buy immediately)",
+    floorLabel: "Price floor (optional)",
+    floorDesc: "Skip buys while the price is more than this % worse than the quote at creation. Blank = no floor",
+    floorUnit: "% worse max",
+    sumFloor: "Min received / buy",
+    pFloor: "Floor",
     balance: (v, s) => `Balance ${v} ${s}`,
     route: (r) => `Route ${r}`, noRoute: "No route found",
     actionConnect: "Connect wallet", actionStart: "Start DCA",
@@ -327,6 +337,13 @@ function validate() {
   if (!count || count < 1 || !budget || budget < amount) return t("warnCount");
   return null;
 }
+function floorMinOut() {
+  const raw = ($("floorPct")?.value || "").trim();
+  if (!raw || !state.quoteOut) return 0n;
+  const pct = Number(raw);
+  if (!Number.isFinite(pct) || pct <= 0 || pct >= 100) return 0n;
+  return state.quoteOut * BigInt(Math.round((100 - pct) * 100)) / 10000n;
+}
 function renderSummary() {
   const { amount, budget, count, interval } = formValues();
   const rows = [];
@@ -334,6 +351,8 @@ function renderSummary() {
     const perDay = Number(amount) / 10 ** state.pay.decimals * 86400 / interval;
     rows.push([t("sumPerDay"), `${fmtNum(perDay)} ${state.pay.symbol}`]);
   }
+  const floorOut = floorMinOut();
+  if (floorOut > 0n) rows.push([t("sumFloor"), `≥ ${formatUnits(floorOut, state.buy.decimals, 4)} ${state.buy.symbol}`]);
   if (budget && count) rows.push([t("sumTotal"), `${formatUnits(budget, state.pay.decimals)} ${state.pay.symbol}（${t("times", count)}）`]);
   if (state.quoteOut !== null && count) {
     rows.push([t("sumReceive"), `≈ ${formatUnits(state.quoteOut * BigInt(count), state.buy.decimals, 4)} ${state.buy.symbol}`]);
@@ -502,7 +521,7 @@ async function createPlan() {
     const data = SEL.createPlan
       + encAddr(state.pay.address) + encAddr(state.buy.address)
       + encUint(amount) + encUint(interval) + encUint(budget)
-      + encUint(state.slippageBps) + encBool($("startNow").checked);
+      + encUint(state.slippageBps) + encBool($("startNow").checked) + encUint(floorMinOut());
     await sendTx(dca, data, state.pay.address === NATIVE ? budget : 0n);
     setStatus(t("statusDone"));
     fetchBalance();
@@ -544,7 +563,7 @@ async function deployContract() {
 }
 function renderDeploy() {
   const dca = dcaAddress();
-  $("deployBanner").hidden = !!dca;
+  $("deployBanner").hidden = !!dca && !new URLSearchParams(location.search).has("deploy");
   $("contractLine").innerHTML = dca
     ? `${t("contract", "")}<a href="${window.EXPLORER}/address/${dca}" target="_blank" rel="noopener">${dca.slice(0, 10)}…${dca.slice(-6)}</a>`
     : "";
@@ -560,6 +579,7 @@ function decodePlan(hex) {
     spent: wordUint(w[7]), totalBought: wordUint(w[8]),
     execCount: Number(wordUint(w[9])), slippageBps: Number(wordUint(w[10])),
     active: wordUint(w[11]) !== 0n, cancelled: wordUint(w[12]) !== 0n,
+    minOutPerBuy: w[13] ? wordUint(w[13]) : 0n, paused: w[14] ? wordUint(w[14]) !== 0n : false,
   };
 }
 function tokenOf(addr) {
@@ -588,7 +608,7 @@ async function loadPlans() {
       const pct = total > 0n ? Number(p.spent * 10000n / total) / 100 : 0;
       const status = p.cancelled ? ["stCancelled", "status-done"]
         : p.active ? ["stActive", "status-active"]
-        : p.remaining >= p.amountPerBuy ? ["stPaused", "status-paused"] : ["stDone", "status-done"];
+        : p.paused ? ["stPaused", "status-paused"] : ["stDone", "status-done"];
       const next = p.active
         ? (p.nextExec <= now ? t("pDueNow")
           : new Date(p.nextExec * 1000).toLocaleString(lang === "ja" ? "ja-JP" : "en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" }))
@@ -604,7 +624,7 @@ async function loadPlans() {
           <div><span class="k">${t("pNext")}:</span> ${next}</div>
           <div><span class="k">${t("pRemaining")}:</span> ${formatUnits(p.remaining, pay.decimals)} ${esc(pay.symbol)}
                · <span class="k">${t("pBought")}:</span> ${formatUnits(p.totalBought, buy.decimals, 4)} ${esc(buy.symbol)}
-               · <span class="k">${t("pCount")}:</span> ${p.execCount}</div>
+               · <span class="k">${t("pCount")}:</span> ${p.execCount}${p.minOutPerBuy > 0n ? ` · <span class="k">${t("pFloor")}:</span> ≥ ${formatUnits(p.minOutPerBuy, buy.decimals, 4)} ${esc(buy.symbol)}` : ""}</div>
         </div>
         <div class="progress"><div style="width:${pct}%"></div></div>
         <div class="plan-actions">
@@ -702,6 +722,9 @@ function renderLang() {
   $("advancedLabel").textContent = t("advanced");
   $("slippageLabel").textContent = t("slippage");
   $("startNowLabel").textContent = t("startNow");
+  $("floorLabel").textContent = t("floorLabel");
+  $("floorDesc").textContent = t("floorDesc");
+  $("floorUnit").textContent = t("floorUnit");
   $("faqTitle").textContent = t("faqTitle");
   $("footerLine").textContent = t("footer");
   $("refreshPlansBtn").textContent = t("refresh");
@@ -748,6 +771,7 @@ $("budgetInput").addEventListener("input", () => { syncCountFromBudget(); render
 $("intervalNum").addEventListener("input", () => { markIntervalChips(); renderSummary(); });
 $("intervalUnit").addEventListener("change", () => { markIntervalChips(); renderSummary(); });
 $("startNow").addEventListener("change", renderSummary);
+$("floorPct").addEventListener("input", renderSummary);
 document.querySelectorAll("#intervalChips .chip").forEach((chip) => {
   chip.addEventListener("click", () => {
     const sec = Number(chip.dataset.sec);

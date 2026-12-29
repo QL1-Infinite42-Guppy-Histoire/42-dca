@@ -31,7 +31,7 @@ if (!PK && !DRY) { console.error("[keeper] KEEPER_PRIVATE_KEY env is required (o
 
 const ABI = [
   "function nextPlanId() view returns (uint256)",
-  "function getPlan(uint256 id) view returns (tuple(address owner,address payToken,address buyToken,uint256 amountPerBuy,uint256 intervalSec,uint256 nextExec,uint256 remaining,uint256 spent,uint256 totalBought,uint256 execCount,uint256 slippageBps,bool active,bool cancelled))",
+  "function getPlan(uint256 id) view returns (tuple(address owner,address payToken,address buyToken,uint256 amountPerBuy,uint256 intervalSec,uint256 nextExec,uint256 remaining,uint256 spent,uint256 totalBought,uint256 execCount,uint256 slippageBps,bool active,bool cancelled,uint256 minOutPerBuy,bool paused))",
   "function execute(uint256 id)",
   "function quoteBest(address payToken,address buyToken,uint256 amountIn) view returns (uint256,address[])",
   "event Executed(uint256 indexed id, uint256 amountIn, uint256 amountOut, address[] path, uint256 execCount, uint256 remaining)",

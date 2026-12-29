@@ -40,10 +40,10 @@ await dca.waitForDeployment(); const DCA = await dca.getAddress();
 const E = ethers.parseEther;
 // plan 1: due now (0.2 USDT -> B)
 await (await usdt.approve(DCA, E("1"))).wait();
-await (await dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 200, true)).wait();
+await (await dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 200, true, 0n)).wait();
 // plan 2: not due (delayed start)
 await (await usdt.approve(DCA, E("1"))).wait();
-await (await dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 200, false)).wait();
+await (await dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 200, false, 0n)).wait();
 // NOTE: dust floor in keeper keys off the real USDT address, so the mock
 // USDT plan cannot exercise it here; dust logic is a plain comparison.
 
