@@ -3,7 +3,7 @@
 // first deployment is signed; the site then offers a one-signature
 // Deploy button and remembers the address in localStorage. Once the
 // canonical address is pinned here, every visitor uses it.
-window.DCA_ADDRESS = "";
+window.DCA_ADDRESS = "0x9a84a3d73fdf6b1ed617d8f0ab43e07d630ec466"; // deployed 2026-12-29, tx 0x9fe7d883839c5602eecaf708193428f6ce7dbd88ae67f4109a80a9dcf8ba01c6
 window.CHAIN_ID = 421018;
 window.RPC_URLS = [
   "https://evm-rpc.infinitedrive.xyz",
