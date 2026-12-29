@@ -50,7 +50,7 @@ await (await dca.createPlan(USDT, B, E("0.2"), 3600, E("1"), 200, false)).wait()
 function runKeeper(env){
   return new Promise((resolve, reject)=>{
     const child = spawn("node", [join(root,"keeper/keeper.js"), "--once"], {
-      env: { ...process.env, RPC_URLS: "http://127.0.0.1:8559", DCA_ADDRESS: DCA, KEEPER_PRIVATE_KEY: KEEPER_PK, ...env },
+      env: { ...process.env, RPC_URLS: "http://127.0.0.1:8559", DCA_ADDRESS: DCA, KEEPER_PRIVATE_KEY: KEEPER_PK, USDT_ADDRESS: USDT, ...env },
       stdio: ["ignore","pipe","pipe"],
     });
     let out = "", err = "";

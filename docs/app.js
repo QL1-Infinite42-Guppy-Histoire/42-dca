@@ -4,6 +4,7 @@
    best route itself; this page only quotes for display and sends the
    user's own transactions. */
 const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const NATIVE = window.NATIVE_SENTINEL.toLowerCase();
 const ROUTER = window.ROUTER_ADDRESS;
 const FACTORY = window.FACTORY_ADDRESS;
@@ -342,7 +343,7 @@ function renderSummary() {
     rows.push([t("sumEnd"), end.toLocaleString(lang === "ja" ? "ja-JP" : "en-US", { month: "numeric", day: "numeric", hour: "2-digit", minute: "2-digit" })]);
   }
   rows.push([t("sumFee"), t("sumFeeVal")]);
-  $("summary").innerHTML = rows.map(([k, v]) => `<div class="row"><span class="k">${k}</span><span class="v">${v}</span></div>`).join("");
+  $("summary").innerHTML = rows.map(([k, v]) => `<div class="row"><span class="k">${esc(k)}</span><span class="v">${esc(v)}</span></div>`).join("");
   // warnings
   const warn = validate();
   const extra = [];
@@ -364,7 +365,7 @@ function renderActionBtn() {
 
 /* ---------- token pills / modal ---------- */
 function pillHTML(tk) {
-  return `<span class="token-icon" style="background:${tk.color || "#6b7280"}">${tk.symbol.slice(0, 4)}</span><span>${tk.symbol}</span><span aria-hidden="true">▾</span>`;
+  return `<span class="token-icon" style="background:${tk.color || "#6b7280"}">${esc(tk.symbol.slice(0, 4))}</span><span>${esc(tk.symbol)}</span><span aria-hidden="true">▾</span>`;
 }
 function renderPills() {
   $("payTokenBtn").innerHTML = pillHTML(state.pay);
@@ -378,8 +379,8 @@ function openTokenModal(side) {
   $("customTokenInput").value = "";
   $("tokenList").innerHTML = TOKENS.map((tk) => `
     <button type="button" class="token-row" data-addr="${tk.address}">
-      <span class="token-icon" style="background:${tk.color}">${tk.symbol.slice(0, 4)}</span>
-      <span><span class="sym">${tk.symbol}</span><br><span class="nm">${tk.name}</span></span>
+      <span class="token-icon" style="background:${tk.color}">${esc(tk.symbol.slice(0, 4))}</span>
+      <span><span class="sym">${esc(tk.symbol)}</span><br><span class="nm">${esc(tk.name)}</span></span>
       <span class="addr">${tk.address === NATIVE ? "native" : tk.address.slice(0, 6) + "…" + tk.address.slice(-4)}</span>
     </button>`).join("");
   $("tokenList").querySelectorAll(".token-row").forEach((el) => {
@@ -595,14 +596,14 @@ async function loadPlans() {
       const due = p.active && p.nextExec <= now && p.remaining >= p.amountPerBuy;
       return `<div class="plan-card" data-id="${id}">
         <div class="plan-head">
-          <span class="plan-title">#${id} ${pay.symbol} → ${buy.symbol}</span>
+          <span class="plan-title">#${id} ${esc(pay.symbol)} → ${esc(buy.symbol)}</span>
           <span class="status-badge ${status[1]}">${t(status[0])}</span>
         </div>
         <div class="plan-rows">
-          <div>${t("pEvery", formatUnits(p.amountPerBuy, pay.decimals), pay.symbol, intervalLabel(p.intervalSec))}</div>
+          <div>${esc(t("pEvery", formatUnits(p.amountPerBuy, pay.decimals), pay.symbol, intervalLabel(p.intervalSec)))}</div>
           <div><span class="k">${t("pNext")}:</span> ${next}</div>
-          <div><span class="k">${t("pRemaining")}:</span> ${formatUnits(p.remaining, pay.decimals)} ${pay.symbol}
-               · <span class="k">${t("pBought")}:</span> ${formatUnits(p.totalBought, buy.decimals, 4)} ${buy.symbol}
+          <div><span class="k">${t("pRemaining")}:</span> ${formatUnits(p.remaining, pay.decimals)} ${esc(pay.symbol)}
+               · <span class="k">${t("pBought")}:</span> ${formatUnits(p.totalBought, buy.decimals, 4)} ${esc(buy.symbol)}
                · <span class="k">${t("pCount")}:</span> ${p.execCount}</div>
         </div>
         <div class="progress"><div style="width:${pct}%"></div></div>
@@ -614,7 +615,7 @@ async function loadPlans() {
           ${!p.cancelled ? `<button type="button" class="danger" data-act="cancel">${t("btnCancel")}</button>` : ""}
         </div>
         <div class="topup-row">
-          <input type="text" inputmode="decimal" class="box-input topup-amount" placeholder="${pay.symbol}" aria-label="${t("btnTopUp")}">
+          <input type="text" inputmode="decimal" class="box-input topup-amount" placeholder="${esc(pay.symbol)}" aria-label="${t("btnTopUp")}">
           <button type="button" class="primary-btn small-btn" data-act="topup-go">${t("btnTopUpGo")}</button>
         </div>
       </div>`;

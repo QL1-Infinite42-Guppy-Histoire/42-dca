@@ -23,7 +23,7 @@ const GAS_MIN_RESERVE = BigInt(process.env.GAS_MIN_RESERVE || "5000000000000000"
 // The plan stays active and anyone can still execute it manually.
 // Disclosed on the site.
 const DUST_MIN_USDT_RAW = BigInt(process.env.DUST_MIN_USDT_RAW || "10000000000000000");
-const USDT = "0xc2684966e5c95b2bc636fb4a1f3da9ad23d94753";
+const USDT = (process.env.USDT_ADDRESS || "0xc2684966e5c95b2bc636fb4a1f3da9ad23d94753").toLowerCase();
 const MAX_EXEC_PER_POLL = Number(process.env.MAX_EXEC_PER_POLL || 20);
 
 if (!CONTRACT) { console.error("[keeper] DCA_ADDRESS env is required"); process.exit(1); }
@@ -33,6 +33,7 @@ const ABI = [
   "function nextPlanId() view returns (uint256)",
   "function getPlan(uint256 id) view returns (tuple(address owner,address payToken,address buyToken,uint256 amountPerBuy,uint256 intervalSec,uint256 nextExec,uint256 remaining,uint256 spent,uint256 totalBought,uint256 execCount,uint256 slippageBps,bool active,bool cancelled))",
   "function execute(uint256 id)",
+  "function quoteBest(address payToken,address buyToken,uint256 amountIn) view returns (uint256,address[])",
   "event Executed(uint256 indexed id, uint256 amountIn, uint256 amountOut, address[] path, uint256 execCount, uint256 remaining)",
 ];
 
@@ -69,9 +70,17 @@ async function poll() {
       if (!p || !p.active || p.cancelled) continue;
       if (p.remaining < p.amountPerBuy) continue;
       if (Number(p.nextExec) > nowSec) continue;
-      if (p.payToken.toLowerCase() === USDT && p.amountPerBuy < DUST_MIN_USDT_RAW) {
+      // Dust floor in USDT value for ANY pay token, so nobody can
+      // grief the keeper's gas with worthless micro-plans in other
+      // tokens. Manual execute stays permissionless either way.
+      let valueUsdt = p.amountPerBuy;
+      if (p.payToken.toLowerCase() !== USDT) {
+        try { [valueUsdt] = await dca.quoteBest(p.payToken, USDT, p.amountPerBuy); }
+        catch { valueUsdt = 0n; }
+      }
+      if (valueUsdt < DUST_MIN_USDT_RAW) {
         if (!throttled(dustLogAt, id, 10 * 60 * 1000))
-          console.log(`[keeper] plan ${id} skipped: amountPerBuy below dust floor (${ethers.formatEther(p.amountPerBuy)} USDT)`);
+          console.log(`[keeper] plan ${id} skipped: buy value below dust floor (~${ethers.formatEther(valueUsdt)} USDT)`);
         continue;
       }
       if (executed >= MAX_EXEC_PER_POLL) return;
