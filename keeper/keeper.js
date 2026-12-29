@@ -87,7 +87,7 @@ async function poll() {
         return;
       }
       try {
-        const tx = await dca.execute(id, { gasLimit: 800000 });
+        const tx = await dca.execute(id, { gasLimit: 1500000 });
         const rc = await tx.wait();
         executed++;
         let detail = "";

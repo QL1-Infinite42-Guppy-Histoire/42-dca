@@ -17,33 +17,34 @@ const userAddr = await user.getAddress();
 const artifact = JSON.parse(readFileSync(join(root,"contracts/build/GuppyDCA.json"),"utf8"));
 const mocks = JSON.parse(readFileSync(join(root,"contracts/build/mocks.json"),"utf8"));
 async function deployMock(name){ const f = await new ethers.ContractFactory(mocks[name].abi, mocks[name].bytecode, user).deploy(); await f.waitForDeployment(); return f; }
-const usdt = await deployMock("MockERC20"), tokB = await deployMock("MockERC20"), base = await deployMock("MockERC20"), noPair = await deployMock("MockERC20");
+const usdt = await deployMock("MockERC20"), tokB = await deployMock("MockERC20"), base = await deployMock("MockERC20"), noPair = await deployMock("MockERC20"), tokX = await deployMock("MockERC20"), tokY = await deployMock("MockERC20");
 const fot = await deployMock("MockFoTERC20"); // FISH-like
-const USDT = await usdt.getAddress(), B = await tokB.getAddress(), BASE = await base.getAddress(), NP = await noPair.getAddress(), FOT = await fot.getAddress();
+const USDT = await usdt.getAddress(), B = await tokB.getAddress(), BASE = await base.getAddress(), NP = await noPair.getAddress(), FOT = await fot.getAddress(), X = await tokX.getAddress(), Y = await tokY.getAddress();
 const factory = await deployMock("MockFactory"); const router = await deployMock("MockRouterDCA");
 const F = await factory.getAddress(), R = await router.getAddress();
-for (const [a,b] of [[USDT,B],[USDT,BASE],[BASE,B],[USDT,NATIVE],[BASE,NATIVE],[USDT,FOT],[FOT,B],[NATIVE,B]]) await (await factory.setPair(a,b)).wait();
+for (const [a,b] of [[USDT,B],[USDT,BASE],[BASE,B],[USDT,NATIVE],[BASE,NATIVE],[USDT,FOT],[FOT,B],[NATIVE,B],[USDT,X],[X,Y],[Y,B]]) await (await factory.setPair(a,b)).wait();
 // rates: USDT->B direct x5 ; USDT->BASE x3, BASE->B x2 => via BASE x6 (best)
 // USDT->NATIVE x5 ; BASE->NATIVE x2 => via BASE x6 (best)
 // USDT->FOT x4 ; FOT->B x2 ; NATIVE->B x2 ; BASE->B x2 (above)
-for (const [a,b,n,d] of [[USDT,B,5,1],[USDT,BASE,3,1],[BASE,B,2,1],[USDT,NATIVE,5,1],[BASE,NATIVE,2,1],[USDT,FOT,4,1],[FOT,B,2,1],[NATIVE,B,2,1]]) await (await router.setRate(a,b,n,d)).wait();
-for (const t of [usdt, tokB, base]) await (await t.mint(R, 10000000n*10n**18n)).wait();
+// two-intermediate: USDT->X x3, X->Y x2, Y->B x2 => via X,Y x12 (best overall)
+for (const [a,b,n,d] of [[USDT,B,5,1],[USDT,BASE,3,1],[BASE,B,2,1],[USDT,NATIVE,5,1],[BASE,NATIVE,2,1],[USDT,FOT,4,1],[FOT,B,2,1],[NATIVE,B,2,1],[USDT,X,3,1],[X,Y,2,1],[Y,B,2,1]]) await (await router.setRate(a,b,n,d)).wait();
+for (const t of [usdt, tokB, base, tokX, tokY]) await (await t.mint(R, 10000000n*10n**18n)).wait();
 await (await fot.mint(R, 10000000n*10n**18n)).wait();
 await (await fot.setExempt(R, true)).wait(); // router/pair legs do not burn
 await (await user.sendTransaction({to:R, value: ethers.parseEther("100")})).wait();
 await (await usdt.mint(userAddr, 100000n*10n**18n)).wait();
 await (await fot.mint(userAddr, 100000n*10n**18n)).wait();
-const dca = await new ethers.ContractFactory(artifact.abi, artifact.bytecode, user).deploy(R, F, [NATIVE, USDT, BASE]);
+const dca = await new ethers.ContractFactory(artifact.abi, artifact.bytecode, user).deploy(R, F, [NATIVE, USDT, BASE, X, Y]);
 await dca.waitForDeployment(); const DCA = await dca.getAddress();
 console.log("GuppyDCA local:", DCA);
 const E = ethers.parseEther;
 const rawBal = async (a)=>{ const res = await fetch("http://127.0.0.1:8557",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:1,method:"eth_getBalance",params:[a,"latest"]})}); const j = await res.json(); return BigInt(j.result); };
 const advance = async (sec)=>{ await provider.send("evm_increaseTime",[sec]); await provider.send("evm_mine",[]); };
 
-// quoteBest picks via-BASE route (x6) over direct (x5)
+// quoteBest picks two-intermediate route (x12) over via-NATIVE (x10), via-BASE (x6), direct (x5)
 {
   const [out, path] = await dca.quoteBest(USDT, B, E("0.2"));
-  check("quoteBest picks best route x10 via NATIVE", out === E("2") && path.length === 3 && path[1] === NATIVE, `${ethers.formatEther(out)} via ${path.length} hops`);
+  check("quoteBest picks best route x12 (two intermediates; X>Y and BASE>NATIVE tie)", out === E("2.4") && path.length === 4, `${ethers.formatEther(out)} via ${path.length} hops`);
   const [out2, path2] = await dca.quoteBest(USDT, NP, E("1"));
   check("quoteBest no route = 0/empty", out2 === 0n && path2.length === 0);
 }
@@ -55,14 +56,14 @@ let p = await dca.getPlan(1);
 check("plan1 created, budget held", p.remaining === E("1") && p.active === true && p.owner === userAddr);
 check("getUserPlans lists plan1", (await dca.getUserPlans(userAddr)).length === 1);
 
-// execute by a stranger (permissionless keeper) — best route pays 2.0 B
+// execute by a stranger (permissionless keeper) — best route pays 2.4 B
 {
   const before = await tokB.balanceOf(userAddr);
   await (await dca.connect(stranger).execute(1,{gasLimit:800000})).wait();
-  check("execute pays owner 2.0 B via best route", (await tokB.balanceOf(userAddr)) - before === E("2"));
-  check("router saw 3-hop path", (await router.lastPathLength()) === 3n);
+  check("execute pays owner 2.4 B via best route", (await tokB.balanceOf(userAddr)) - before === E("2.4"));
+  check("router saw 4-hop path (two intermediates)", (await router.lastPathLength()) === 4n);
   p = await dca.getPlan(1);
-  check("remaining/spent/count updated", p.remaining === E("0.8") && p.spent === E("0.2") && p.execCount === 1n && p.totalBought === E("2"));
+  check("remaining/spent/count updated", p.remaining === E("0.8") && p.spent === E("0.2") && p.execCount === 1n && p.totalBought === E("2.4"));
 }
 await expectRevert("second execute too early", dca.execute(1), "TOO_EARLY");
 
@@ -82,7 +83,7 @@ check("resume -> immediate buy", (await dca.getPlan(1)).execCount === 3n);
 await advance(3605); await (await dca.execute(1,{gasLimit:800000})).wait();
 await advance(3605); await (await dca.execute(1,{gasLimit:800000})).wait();
 p = await dca.getPlan(1);
-check("plan completed after 5 buys", p.execCount === 5n && p.remaining === 0n && p.active === false && p.totalBought === E("10"));
+check("plan completed after 5 buys", p.execCount === 5n && p.remaining === 0n && p.active === false && p.totalBought === E("12"));
 await expectRevert("completed plan cannot execute", dca.execute(1), "NOT_ACTIVE");
 
 // topUp reactivates a completed plan

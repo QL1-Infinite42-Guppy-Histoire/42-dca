@@ -16,8 +16,9 @@ Site: https://ql1-infinite42-guppy-histoire.github.io/42-dca/
   as a refund when the owner cancels (anytime, full remainder).
 - `execute(planId)` is **permissionless**. A keeper bot normally calls it
   and pays the gas, but the executor controls nothing: the contract
-  itself quotes the direct route and every one-intermediate route
-  through the immutable bases (42 / USDT / FISH / QOM / ZAP / DONT),
+  itself quotes the direct route and every one- and two-intermediate
+  route through the immutable bases (42 / USDT / FISH / QOM / ZAP /
+  DONT — e.g. USDT -> 42 -> FISH -> ZAP),
   picks the best, and swaps atomically with
   `amountOutMin = bestQuote × (1 − slippageBps)`.
 - Timing is enforced on-chain (min interval 5 minutes; after each buy

@@ -86,7 +86,7 @@ const STR = {
       ["誰が実行するの？ガス代は？", "keeper（自動実行ボット）が期限の来たプランを実行し、ガス代もkeeperが払います。実行は誰でも可能で、ルート選択と最低受取額はコントラクト自身が決めるため、keeperが悪い価格で買うことはできません。keeperが止まっても、マイプランの「今すぐ実行」から自分で実行できます。"],
       ["預けたお金は安全？", "コントラクトに管理者はおらず、デプロイした人でも他人の予算を引き出すことはできません。資金が出るのは「定期購入であなたに届く」か「あなたがキャンセルして返金される」場合だけです。いつでもキャンセルでき、残りは全額戻ります。ただしスマートコントラクト全般のリスク（バグ等）はゼロではありません。少額から試してください。"],
       ["手数料は？", "このサイト／コントラクトの手数料は0です。交換そのものにはDEXのプール手数料（価格に含まれる）がかかります。1回あたり0.01 USDT未満のプランは、ガス代の都合でkeeperの自動実行対象外です（自分での実行は可能）。"],
-      ["任意のトークンって本当に任意？", "一覧にないトークンもアドレス入力で選べます。ただしDon't Panic DEXに流動性（ペア）がある組み合わせでないと購入できません。ルートは「直接」または「42 / USDT / FISH / QOM / ZAP / DONT のどれかを中継」の中で最良のものが自動で選ばれます。"],
+      ["任意のトークンって本当に任意？", "一覧にないトークンもアドレス入力で選べます。ただしDon't Panic DEXに流動性（ペア）がある組み合わせでないと購入できません。ルートは「直接」または「42 / USDT / FISH / QOM / ZAP / DONT のうち1つ、または2つを中継（例：USDT→42→FISH→ZAP）」の中で最良のものが自動で選ばれます。"],
       ["FISHの注意点", "FISHを「買う」のは問題ありません（全額届きます）。FISHで「支払う」と、預ける時に25%が焼却され、返金時にもう一度25%が焼却されます。これはFISHトークン自体の仕様です。"],
       ["価格が下がったら？", "DCAは価格に関係なく定期購入する手法で、利益を保証しません。買ったトークンの価格変動リスクはそのまま負います。"],
     ],
@@ -141,7 +141,7 @@ const STR = {
       ["Who executes? Who pays gas?", "A keeper bot executes due plans and pays the gas. Execution is permissionless, and the contract itself picks the best route and enforces a minimum output, so the keeper cannot fill at a bad price. If the keeper stops, you can press 'Execute now' yourself."],
       ["Is my deposit safe?", "The contract has no admin: not even the deployer can withdraw anyone's budget. Funds only leave as scheduled buys paid to you, or a refund when you cancel. Cancel anytime for a full refund of the remainder. Smart-contract risk is never zero — start small."],
       ["Fees?", "This site/contract charges 0. The swap itself pays the DEX pool fee (inside the price). Plans under 0.01 USDT per buy are skipped by the keeper for gas reasons (manual execution still works)."],
-      ["Really any token?", "Yes — paste any token address. It needs liquidity (a pair) on Don't Panic DEX. Routes considered: direct, or via one of 42 / USDT / FISH / QOM / ZAP / DONT, best quote wins."],
+      ["Really any token?", "Yes — paste any token address. It needs liquidity (a pair) on Don't Panic DEX. Routes considered: direct, or via one or two of 42 / USDT / FISH / QOM / ZAP / DONT (e.g. USDT→42→FISH→ZAP), best quote wins."],
       ["FISH warning", "Buying FISH is fine (arrives in full). Paying WITH FISH burns 25% on deposit and another 25% on refund — that is the FISH token's own behaviour."],
       ["What if the price falls?", "DCA buys on schedule regardless of price and does not guarantee profit. You carry the price risk of what you buy."],
     ],
@@ -241,7 +241,9 @@ async function rpcMethod(method, params) {
 /* ---------- quote (display only; contract re-quotes at execution) ---------- */
 function candidatePaths(pay, buy) {
   const paths = [[pay, buy]];
-  for (const b of BASES) if (b !== pay && b !== buy) paths.push([pay, b, buy]);
+  const mids = BASES.filter((b) => b !== pay && b !== buy);
+  for (const a of mids) paths.push([pay, a, buy]);
+  for (const a of mids) for (const b of mids) if (b !== a) paths.push([pay, a, b, buy]);
   return paths;
 }
 function encodeAmountsOut(amount, path) {

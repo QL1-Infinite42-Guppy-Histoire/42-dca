@@ -29,7 +29,8 @@ interface IRouter {
 ///    (and pays the gas), but anyone can, so plans keep running even if
 ///    the keeper stops. The executor chooses NOTHING about the trade:
 ///    the contract itself quotes the direct route and every
-///    one-intermediate route through the immutable base tokens, picks
+///    one- and two-intermediate route through the immutable base
+///    tokens, picks
 ///    the best quote, and swaps atomically with
 ///    amountOutMin = bestQuote * (1 - slippageBps). A keeper therefore
 ///    cannot fill at a bad route or price; it can only trigger a due buy.
@@ -231,38 +232,45 @@ contract GuppyDCA {
         internal view returns (uint256 bestOut, address[] memory bestPath)
     {
         // direct
-        bestOut = _quote(payToken, buyToken, amountIn, address(0));
-        if (bestOut > 0) {
-            bestPath = new address[](2);
-            bestPath[0] = payToken; bestPath[1] = buyToken;
+        {
+            address[] memory path = new address[](2);
+            path[0] = payToken; path[1] = buyToken;
+            uint256 out = _quotePath(path, amountIn);
+            if (out > bestOut) { bestOut = out; bestPath = path; }
         }
         // one intermediate through each base
         for (uint256 i = 0; i < bases.length; i++) {
-            address base = bases[i];
-            if (base == payToken || base == buyToken) continue;
-            uint256 out = _quote(payToken, buyToken, amountIn, base);
-            if (out > bestOut) {
-                bestOut = out;
-                bestPath = new address[](3);
-                bestPath[0] = payToken; bestPath[1] = base; bestPath[2] = buyToken;
+            address a = bases[i];
+            if (a == payToken || a == buyToken) continue;
+            address[] memory path = new address[](3);
+            path[0] = payToken; path[1] = a; path[2] = buyToken;
+            uint256 out = _quotePath(path, amountIn);
+            if (out > bestOut) { bestOut = out; bestPath = path; }
+        }
+        // two intermediates through ordered base pairs (e.g.
+        // USDT -> 42 -> FISH -> ZAP). Most candidates die on the first
+        // getPair check, so the extra quoting stays cheap.
+        for (uint256 i = 0; i < bases.length; i++) {
+            address a = bases[i];
+            if (a == payToken || a == buyToken) continue;
+            if (IFactory(factory).getPair(payToken, a) == address(0)) continue;
+            for (uint256 j = 0; j < bases.length; j++) {
+                address b = bases[j];
+                if (b == payToken || b == buyToken || b == a) continue;
+                address[] memory path = new address[](4);
+                path[0] = payToken; path[1] = a; path[2] = b; path[3] = buyToken;
+                uint256 out = _quotePath(path, amountIn);
+                if (out > bestOut) { bestOut = out; bestPath = path; }
             }
         }
         if (bestOut == 0) bestPath = new address[](0);
     }
 
-    function _quote(address payToken, address buyToken, uint256 amountIn, address via)
+    function _quotePath(address[] memory path, uint256 amountIn)
         internal view returns (uint256)
     {
-        address[] memory path;
-        if (via == address(0)) {
-            if (IFactory(factory).getPair(payToken, buyToken) == address(0)) return 0;
-            path = new address[](2);
-            path[0] = payToken; path[1] = buyToken;
-        } else {
-            if (IFactory(factory).getPair(payToken, via) == address(0)) return 0;
-            if (IFactory(factory).getPair(via, buyToken) == address(0)) return 0;
-            path = new address[](3);
-            path[0] = payToken; path[1] = via; path[2] = buyToken;
+        for (uint256 i = 0; i + 1 < path.length; i++) {
+            if (IFactory(factory).getPair(path[i], path[i + 1]) == address(0)) return 0;
         }
         try IRouter(router).getAmountsOut(amountIn, path) returns (uint256[] memory amounts) {
             return amounts[amounts.length - 1];
