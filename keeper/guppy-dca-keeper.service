@@ -1,0 +1,16 @@
+[Unit]
+Description=GuppyDCA keeper (42 Chain recurring buys)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/42-dca/keeper
+EnvironmentFile=/opt/42-dca/keeper/.env
+ExecStart=/usr/bin/node keeper.js
+Restart=always
+RestartSec=10
+User=guppykeeper
+
+[Install]
+WantedBy=multi-user.target

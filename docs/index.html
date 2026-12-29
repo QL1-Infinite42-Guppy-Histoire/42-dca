@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>42 DCA — 任意のトークンを任意の間隔で自動積立 | 42 Chain</title>
+<meta name="description" content="42 Chainで任意のトークンを任意の間隔で自動積立（DCA）。毎時0.2 USDTで42を買うようなプランを、予算を預けるだけで誰でも簡単に。">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%23ff007a'/%3E%3Ctext x='50' y='66' font-size='44' text-anchor='middle' fill='white' font-family='sans-serif' font-weight='bold'%3E42%3C/text%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="bg" aria-hidden="true"></div>
+<header class="nav">
+  <div class="brand"><span class="logo">42</span><span class="brand-name">DCA</span><span class="chain-badge">42 Chain</span></div>
+  <div class="nav-right">
+    <button id="langBtn" class="ghost-btn" type="button">EN</button>
+    <button id="connectBtn" class="connect-btn" type="button">ウォレット接続</button>
+  </div>
+</header>
+
+<main>
+  <p class="tagline" id="tagline">任意のトークンを、任意の間隔で、自動で積み立てる。</p>
+
+  <div id="deployBanner" class="banner" hidden>
+    <p id="deployText">コントラクトがまだデプロイされていません。1回の署名でデプロイすると、このサイトで積立が使えるようになります（ガス代のみ・少額）。</p>
+    <button id="deployBtn" class="primary-btn" type="button">コントラクトをデプロイする</button>
+    <p id="deployResult" class="small"></p>
+  </div>
+
+  <section class="card">
+    <div class="tabs" role="tablist">
+      <button id="tabCreate" class="tab active" type="button" role="tab">積立を作る</button>
+      <button id="tabPlans" class="tab" type="button" role="tab">マイプラン</button>
+    </div>
+
+    <div id="createPane">
+      <div class="field">
+        <div class="field-head"><span id="payLabel">1回あたり支払う</span><span id="payBalance" class="balance"></span></div>
+        <div class="field-row">
+          <input id="amountInput" type="text" inputmode="decimal" autocomplete="off" value="0.2" aria-label="1回あたりの金額">
+          <button id="payTokenBtn" class="token-pill" type="button"></button>
+        </div>
+      </div>
+
+      <div class="swap-arrow"><button id="flipBtn" type="button" aria-label="支払う通貨と買う通貨を入れ替える">⇅</button></div>
+
+      <div class="field">
+        <div class="field-head"><span id="buyLabel">買う（1回あたり目安）</span><span id="routeLabel" class="balance"></span></div>
+        <div class="field-row">
+          <input id="quoteOutput" type="text" readonly value="—" aria-label="受取目安">
+          <button id="buyTokenBtn" class="token-pill" type="button"></button>
+        </div>
+      </div>
+
+      <div class="field plain">
+        <div class="field-head"><span id="intervalLabel">間隔</span></div>
+        <div class="chips" id="intervalChips">
+          <button type="button" class="chip" data-sec="3600">1時間ごと</button>
+          <button type="button" class="chip" data-sec="10800">3時間ごと</button>
+          <button type="button" class="chip" data-sec="86400">1日ごと</button>
+          <button type="button" class="chip" data-sec="604800">1週間ごと</button>
+        </div>
+        <div class="inline-row">
+          <input id="intervalNum" type="text" inputmode="numeric" autocomplete="off" value="1" aria-label="間隔の数値">
+          <select id="intervalUnit" aria-label="間隔の単位">
+            <option value="60">分ごと</option>
+            <option value="3600" selected>時間ごと</option>
+            <option value="86400">日ごと</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="two-col">
+        <div class="field plain">
+          <div class="field-head"><span id="countLabel">回数</span></div>
+          <input id="countInput" class="box-input" type="text" inputmode="numeric" autocomplete="off" value="50" aria-label="回数">
+        </div>
+        <div class="field plain">
+          <div class="field-head"><span id="budgetLabel">総予算（預ける額）</span></div>
+          <div class="inline-row">
+            <input id="budgetInput" class="box-input" type="text" inputmode="decimal" autocomplete="off" value="10" aria-label="総予算">
+            <span id="budgetSymbol" class="unit-symbol">USDT</span>
+          </div>
+        </div>
+      </div>
+
+      <details class="advanced">
+        <summary id="advancedLabel">詳細設定</summary>
+        <div class="field-head"><span id="slippageLabel">スリッページ許容</span></div>
+        <div class="chips" id="slippageChips">
+          <button type="button" class="chip" data-bps="50">0.5%</button>
+          <button type="button" class="chip" data-bps="100">1%</button>
+          <button type="button" class="chip active" data-bps="200">2%</button>
+          <button type="button" class="chip" data-bps="500">5%</button>
+        </div>
+        <label class="toggle-row"><input id="startNow" type="checkbox" checked><span id="startNowLabel">今すぐ開始する（1回目をすぐに購入）</span></label>
+      </details>
+
+      <div id="summary" class="summary"></div>
+      <p id="formWarn" class="warn" hidden></p>
+      <button id="actionBtn" class="primary-btn big" type="button">ウォレットを接続</button>
+      <p id="statusLine" class="small center"></p>
+    </div>
+
+    <div id="plansPane" hidden>
+      <div id="plansList"></div>
+      <p id="plansEmpty" class="small center"></p>
+      <button id="refreshPlansBtn" class="ghost-btn wide" type="button">再読み込み</button>
+    </div>
+  </section>
+
+  <section class="faq">
+    <h2 id="faqTitle">仕組みと注意点</h2>
+    <div id="faqBody"></div>
+  </section>
+</main>
+
+<footer>
+  <p id="footerLine">コミュニティによる開発 — 公式サービスではありません。</p>
+  <p class="small"><span id="contractLine"></span> · <a href="https://github.com/QL1-Infinite42-Guppy-Histoire/42-dca" target="_blank" rel="noopener">GitHub</a></p>
+</footer>
+
+<div id="tokenModal" class="modal" hidden>
+  <div class="modal-card">
+    <div class="modal-head"><span id="tokenModalTitle">トークンを選ぶ</span><button id="tokenModalClose" class="ghost-btn" type="button">✕</button></div>
+    <div id="tokenList"></div>
+    <div class="custom-token">
+      <p class="small" id="customTokenLabel">任意のトークンアドレスを入力</p>
+      <div class="inline-row">
+        <input id="customTokenInput" class="box-input" type="text" autocomplete="off" placeholder="0x…" aria-label="トークンアドレス">
+        <button id="customTokenBtn" class="primary-btn small-btn" type="button">追加</button>
+      </div>
+      <p id="customTokenMsg" class="small"></p>
+    </div>
+  </div>
+</div>
+
+<script src="config.js"></script>
+<script src="bytecode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
